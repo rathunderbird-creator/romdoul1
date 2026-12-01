@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Plus, FileText, CheckCircle2, Clock, FileSignature, AlertCircle, X, Search, Trash2, Edit, DollarSign, Package, ShoppingCart, AlertTriangle, ArrowUp, ArrowDown, ChevronsUpDown, PackageCheck, Eye, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, Copy, FilterX, Check } from 'lucide-react';
+import { Plus, FileText, CheckCircle2, Clock, FileSignature, AlertCircle, X, Search, Trash2, Edit, DollarSign, Package, ShoppingCart, AlertTriangle, ArrowUp, ArrowDown, ChevronsUpDown, PackageCheck, Eye, RefreshCw, ChevronLeft, ChevronRight, ChevronDown, Copy, FilterX, Check, Undo2 } from 'lucide-react';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useHeader } from '../../context/HeaderContext';
 import { useStore } from '../../context/StoreContext';
@@ -10,6 +10,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { useAccounting } from '../../hooks/useAccounting';
 import { MiniStatCard, MobileSearchBar, MobileFilterDrawer, MobileChipGroup, MobileMultiChipGroup, SwipeRow } from '../../components/MobileFilterKit';
 import DateRangePicker from '../../components/DateRangePicker';
+import PurchaseReturnModal from '../../components/PurchaseReturnModal';
 import { dayKeyFromDate } from '../../utils/dateRange';
 import { poReceiveMarker } from '../../utils/receivePurchaseOrder';
 import { poOutstanding, poImpliedPaymentStatus } from '../../utils/poMoney';
@@ -57,7 +58,9 @@ const PurchaseOrdersPage = () => {
     const { setHeaderContent } = useHeader();
     const { products, receivePurchaseOrder, currentUser, addProduct, purchaseSettings, khrExchangeRate } = useStore();
     const { showToast } = useToast();
-    const { purchaseOrders, suppliers, isLoading, fetchPurchaseOrders, fetchSuppliers, savePurchaseOrder, deletePurchaseOrder, recordSupplierPayment, deleteSupplierPayment, saveSupplier } = useProcurement();
+    const { purchaseOrders, suppliers, isLoading, fetchPurchaseOrders, fetchSuppliers, savePurchaseOrder, deletePurchaseOrder, recordSupplierPayment, deleteSupplierPayment, saveSupplier, returnToSupplier } = useProcurement();
+    // Return goods to the supplier — the same shared modal Account Payable opens.
+    const [returnPO, setReturnPO] = useState<PurchaseOrder | null>(null);
     const { accounts, fetchAccounts } = useAccounting();
     const { t } = useLanguage();
     const tp = useCallback((k: string) => t('ui.purchase.' + k), [t]);
@@ -999,6 +1002,9 @@ const PurchaseOrdersPage = () => {
                                     { icon: Eye, label: tp('common.view'), color: '#6366F1', onClick: () => handleViewPO(po) },
                                     { icon: Copy, label: tp('orders.copy'), color: '#6B7280', onClick: () => handleCopyPO(po) },
                                     { icon: Edit, label: t('common.edit'), color: '#2563EB', onClick: () => handleEditPO(po) },
+                                    ...(po.status === 'Received'
+                                        ? [{ icon: Undo2, label: t('ui.accounting.ap.returnBtn'), color: '#D97706', onClick: () => setReturnPO(po) }]
+                                        : []),
                                 ]}
                             >
                             <div
@@ -1207,6 +1213,15 @@ const PurchaseOrdersPage = () => {
                                                         title={tp('orders.recordPayment')}
                                                     >
                                                         <DollarSign size={15} />
+                                                    </button>
+                                                )}
+                                                {po.status === 'Received' && (
+                                                    <button
+                                                        onClick={() => setReturnPO(po)}
+                                                        style={{ background: 'rgba(217,119,6,0.08)', border: 'none', cursor: 'pointer', color: '#d97706', padding: '6px', borderRadius: '6px', transition: 'all 0.2s' }}
+                                                        title={t('ui.accounting.ap.returnTitle')}
+                                                    >
+                                                        <Undo2 size={15} />
                                                     </button>
                                                 )}
                                                 <button 
@@ -1926,6 +1941,10 @@ const PurchaseOrdersPage = () => {
                 }
                 `}
             </style>
+
+            <PurchaseReturnModal po={returnPO} onClose={() => setReturnPO(null)}
+                supplierName={returnPO?.supplier?.name}
+                returnToSupplier={returnToSupplier} />
         </div>
     );
 };

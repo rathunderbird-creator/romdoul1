@@ -6,7 +6,7 @@ import { useStore } from '../../context/StoreContext';
 import { useProcurement } from '../../hooks/useProcurement';
 import { useAccounting } from '../../hooks/useAccounting';
 import { usePersistedDateRange } from '../../hooks/usePersistedDateRange';
-import { Modal } from '../../components';
+import { Modal, PurchaseReturnModal } from '../../components';
 import { useToast } from '../../context/ToastContext';
 import type { PurchaseOrder } from '../../types';
 import { useMobile } from '../../hooks/useMobile';
@@ -17,8 +17,6 @@ import CashBankOptions from '../../components/CashBankOptions';
 import { useAccountCurrency, useMoneyField } from '../../hooks/useMoneyField';
 import { accountCurrency, khrToUsd, usdToKhr } from '../../utils/currency';
 import { poEffectiveTotal, poOutstanding } from '../../utils/poMoney';
-import { supabase } from '../../lib/supabase';
-import { dayKeyFromDate } from '../../utils/dateRange';
 
 const fmt = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
 
@@ -49,7 +47,7 @@ const AccountsPayablePage: React.FC = () => {
     const { showToast } = useToast();
     const { t } = useLanguage();
     const navigate = useNavigate();
-    const { currentUser, khrExchangeRate, warehouses, defaultWarehouseId } = useStore();
+    const { currentUser, khrExchangeRate } = useStore();
     const { purchaseOrders, suppliers, isLoading, fetchPurchaseOrders, fetchSuppliers, recordSupplierPayment, returnToSupplier } = useProcurement();
 
     const [payPO, setPayPO] = useState<PurchaseOrder | null>(null);
@@ -58,17 +56,9 @@ const AccountsPayablePage: React.FC = () => {
     const [payNote, setPayNote] = useState('');
     const [saving, setSaving] = useState(false);
 
-    // Return goods to the supplier (migrations/add_purchase_returns.sql):
-    // per product, how many go back and at what credit price (defaults to
-    // the PO's own price); earlier returns of this PO cap what is left.
+    // Return goods to the supplier — the shared PurchaseReturnModal does the
+    // whole flow (Procurement › Purchase Orders opens the same one).
     const [returnPO, setReturnPO] = useState<PurchaseOrder | null>(null);
-    const [returnQty, setReturnQty] = useState<Record<string, string>>({});
-    const [returnPrice, setReturnPrice] = useState<Record<string, string>>({});
-    const [returnedBefore, setReturnedBefore] = useState<Record<string, number>>({});
-    const [returnWarehouseId, setReturnWarehouseId] = useState('');
-    const [returnDate, setReturnDate] = useState('');
-    const [returnNote, setReturnNote] = useState('');
-    const [returning, setReturning] = useState(false);
 
     // Filters
     const [search, setSearch] = useState('');
@@ -233,81 +223,6 @@ const AccountsPayablePage: React.FC = () => {
         }
     };
 
-    // One row per product on the PO (a product can sit on several PO lines).
-    const returnableLines = useMemo(() => {
-        if (!returnPO) return [];
-        const byProduct = new Map<string, { product_id: string; name: string; delivered: number; price: number; value: number }>();
-        for (const it of returnPO.items || []) {
-            if (!it.product_id || (it.quantity || 0) <= 0) continue;
-            const cur = byProduct.get(it.product_id) || { product_id: it.product_id, name: it.product?.name || it.product_id, delivered: 0, price: 0, value: 0 };
-            cur.delivered += it.quantity || 0;
-            cur.value += (it.quantity || 0) * (it.unit_price || 0);
-            byProduct.set(it.product_id, cur);
-        }
-        return [...byProduct.values()].map(l => ({ ...l, price: l.delivered > 0 ? l.value / l.delivered : 0 }));
-    }, [returnPO]);
-
-    const returnCredit = useMemo(() => returnableLines.reduce((s, l) => {
-        const qty = Math.floor(Number(returnQty[l.product_id]) || 0);
-        if (qty <= 0) return s;
-        const price = returnPrice[l.product_id] === undefined || returnPrice[l.product_id] === ''
-            ? l.price : Number(returnPrice[l.product_id]);
-        return s + Math.round(qty * (Number.isFinite(price) ? price : 0) * 100) / 100;
-    }, 0), [returnableLines, returnQty, returnPrice]);
-    const returnOwed = returnPO ? Math.max(0, poOutstanding(returnPO)) : 0;
-
-    const openReturn = async (po: PurchaseOrder) => {
-        setReturnPO(po);
-        setReturnQty({});
-        setReturnPrice({});
-        setReturnedBefore({});
-        setReturnWarehouseId(defaultWarehouseId || warehouses[0]?.id || '');
-        setReturnDate(dayKeyFromDate(new Date()));
-        setReturnNote('');
-        // What earlier returns of this PO already took back, per product.
-        // Before the migration the table is missing — the save will name it.
-        try {
-            const { data } = await supabase.from('purchase_returns')
-                .select('id, lines:purchase_return_lines(product_id, quantity)')
-                .eq('purchase_order_id', po.id);
-            const prev: Record<string, number> = {};
-            for (const ret of data || []) {
-                for (const l of (ret as { lines?: { product_id: string; quantity: number }[] }).lines || []) {
-                    prev[l.product_id] = (prev[l.product_id] || 0) + (Number(l.quantity) || 0);
-                }
-            }
-            setReturnedBefore(prev);
-        } catch { /* table not there yet */ }
-    };
-
-    const submitReturn = async () => {
-        if (!returnPO) return;
-        const lines = returnableLines
-            .map(l => {
-                const quantity = Math.floor(Number(returnQty[l.product_id]) || 0);
-                const raw = returnPrice[l.product_id];
-                const price = raw === undefined || raw === '' ? undefined : Number(raw);
-                return { product_id: l.product_id, quantity, ...(price !== undefined && Number.isFinite(price) ? { unit_price: price } : {}) };
-            })
-            .filter(l => l.quantity > 0);
-        if (lines.length === 0) { showToast(t('ui.accounting.ap.returnNothing'), 'error'); return; }
-        if (returnCredit > returnOwed + 0.005) { showToast(t('ui.accounting.ap.returnExceedsOwed'), 'error'); return; }
-        setReturning(true);
-        try {
-            await returnToSupplier(returnPO.id, lines, {
-                warehouseId: returnWarehouseId || undefined,
-                date: returnDate || undefined,
-                notes: returnNote || undefined,
-                by: currentUser?.name,
-            });
-            setReturnPO(null);
-        } catch {
-            /* the hook already toasts */
-        } finally {
-            setReturning(false);
-        }
-    };
-
     return (
         <div className="acct-page" style={{ maxWidth: '100%', margin: '0 auto', background: 'var(--color-bg)', minHeight: 'var(--vh-full)' }}>
             {/* Summary — same flat cards as the financial statements */}
@@ -386,7 +301,7 @@ const AccountsPayablePage: React.FC = () => {
                                         {fmt(p.total)} − {fmt(p.paid)} = <span style={{ fontWeight: 700, color: '#EF4444' }}>{fmt(p.balance)}</span>
                                     </span>
                                     <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-                                        <button className="secondary-button" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => openReturn(p.po)}><Undo2 size={13} /></button>
+                                        <button className="secondary-button" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => setReturnPO(p.po)}><Undo2 size={13} /></button>
                                         <button className="primary-button" style={{ padding: '6px 12px', fontSize: '12px' }} onClick={() => openPay(p.po)}>{t('ui.accounting.ap.recordPayment')}</button>
                                     </div>
                                 </div>
@@ -426,7 +341,7 @@ const AccountsPayablePage: React.FC = () => {
                                         <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 700, color: '#EF4444' }}>{fmt(p.balance)}</td>
                                         <td style={{ ...tdStyle, textAlign: 'right' }}>
                                             <div style={{ display: 'inline-flex', gap: '6px' }}>
-                                                <button className="secondary-button" style={{ padding: '5px 10px', fontSize: '12px' }} onClick={() => openReturn(p.po)} title={t('ui.accounting.ap.returnTitle')}>
+                                                <button className="secondary-button" style={{ padding: '5px 10px', fontSize: '12px' }} onClick={() => setReturnPO(p.po)} title={t('ui.accounting.ap.returnTitle')}>
                                                     <Undo2 size={13} /> {t('ui.accounting.ap.returnBtn')}
                                                 </button>
                                                 <button className="primary-button" style={{ padding: '5px 10px', fontSize: '12px' }} onClick={() => openPay(p.po)}>
@@ -487,93 +402,9 @@ const AccountsPayablePage: React.FC = () => {
                 )}
             </Modal>
 
-            <Modal isOpen={!!returnPO} onClose={() => setReturnPO(null)} title={t('ui.accounting.ap.returnTitle')}>
-                {returnPO && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                        <div style={{ fontSize: '13px', color: 'var(--color-text-secondary)' }}>
-                            {supplierName(returnPO.supplier_id)} · {returnPO.invoice_number || `PO-${returnPO.id.slice(0, 8)}`}
-                            <div style={{ marginTop: '4px', color: '#EF4444', fontWeight: 600 }}>{t('ui.accounting.common.balance')}: {fmt(returnOwed)}</div>
-                        </div>
-
-                        <div style={{ border: '1px solid var(--color-border)', borderRadius: '10px', overflow: 'hidden' }}>
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                                <thead>
-                                    <tr style={{ background: 'var(--color-bg)' }}>
-                                        <th style={{ ...thStyle, padding: '8px 10px' }}>{t('ui.accounting.ap.returnProduct')}</th>
-                                        <th style={{ ...thStyle, padding: '8px 10px', textAlign: 'right' }}>{t('ui.accounting.ap.returnDelivered')}</th>
-                                        <th style={{ ...thStyle, padding: '8px 10px', textAlign: 'right' }}>{t('ui.accounting.ap.returnQtyCol')}</th>
-                                        <th style={{ ...thStyle, padding: '8px 10px', textAlign: 'right' }}>{t('ui.accounting.ap.returnPriceCol')}</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {returnableLines.map(l => {
-                                        const prev = returnedBefore[l.product_id] || 0;
-                                        const max = Math.max(0, l.delivered - prev);
-                                        return (
-                                            <tr key={l.product_id} style={{ borderTop: '1px solid var(--color-border)' }}>
-                                                <td className="d2-khmer" style={{ padding: '8px 10px' }}>
-                                                    {l.name}
-                                                    {prev > 0 && <div style={{ fontSize: '11px', color: 'var(--color-text-muted)' }}>{fill(t('ui.accounting.ap.returnedBefore'), { n: prev })}</div>}
-                                                </td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.delivered}</td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'right' }}>
-                                                    <input type="number" min={0} max={max} step={1} className="search-input"
-                                                        style={{ width: '70px', textAlign: 'right' }}
-                                                        value={returnQty[l.product_id] ?? ''}
-                                                        placeholder="0"
-                                                        onChange={e => setReturnQty(q => ({ ...q, [l.product_id]: e.target.value }))} />
-                                                </td>
-                                                <td style={{ padding: '8px 10px', textAlign: 'right' }}>
-                                                    <input type="number" min={0} step="0.01" className="search-input"
-                                                        style={{ width: '84px', textAlign: 'right' }}
-                                                        value={returnPrice[l.product_id] ?? ''}
-                                                        placeholder={l.price.toFixed(2)}
-                                                        onChange={e => setReturnPrice(pr => ({ ...pr, [l.product_id]: e.target.value }))} />
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                            <div style={{ flex: '1 1 140px' }}>
-                                <label style={labelStyle}>{t('ui.accounting.common.date')}</label>
-                                <input type="date" className="search-input" style={{ width: '100%' }} value={returnDate} onChange={e => setReturnDate(e.target.value)} />
-                            </div>
-                            {warehouses.length > 0 && (
-                                <div style={{ flex: '1 1 160px' }}>
-                                    <label style={labelStyle}>{t('ui.accounting.ap.returnWarehouse')}</label>
-                                    <select className="search-input d2-khmer" style={{ width: '100%' }} value={returnWarehouseId} onChange={e => setReturnWarehouseId(e.target.value)}>
-                                        {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                                    </select>
-                                </div>
-                            )}
-                        </div>
-                        <div>
-                            <label style={labelStyle}>{t('ui.accounting.common.noteOptional')}</label>
-                            <input type="text" className="search-input" style={{ width: '100%' }} value={returnNote} onChange={e => setReturnNote(e.target.value)} />
-                        </div>
-
-                        <div style={{ background: 'var(--color-bg)', borderRadius: '10px', padding: '10px 12px', fontSize: '13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ color: 'var(--color-text-secondary)' }}>{t('ui.accounting.ap.returnCredit')}</span>
-                            <span style={{ fontWeight: 700, color: returnCredit > returnOwed + 0.005 ? '#DC2626' : 'var(--color-text-main)', fontVariantNumeric: 'tabular-nums' }}>{fmt(returnCredit)}</span>
-                        </div>
-                        {returnCredit > returnOwed + 0.005 && (
-                            <div style={{ fontSize: '12px', color: '#DC2626' }}>{t('ui.accounting.ap.returnExceedsOwed')}</div>
-                        )}
-                        <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>{t('ui.accounting.ap.returnDraftNote')}</div>
-
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-                            <button className="secondary-button" onClick={() => setReturnPO(null)}>{t('common.cancel')}</button>
-                            <button className="primary-button" disabled={returning || returnCredit <= 0 || returnCredit > returnOwed + 0.005} onClick={submitReturn}>
-                                {returning ? t('ui.accounting.common.saving') : t('ui.accounting.ap.returnBtn')}
-                            </button>
-                        </div>
-                    </div>
-                )}
-            </Modal>
+            <PurchaseReturnModal po={returnPO} onClose={() => setReturnPO(null)}
+                supplierName={returnPO ? supplierName(returnPO.supplier_id) : undefined}
+                returnToSupplier={returnToSupplier} />
         </div>
     );
 };

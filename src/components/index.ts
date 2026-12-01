@@ -22,3 +22,4 @@ export { default as DepositModal } from './DepositModal';
 export { default as DeliveryFeeModal } from './DeliveryFeeModal';
 export { default as GetFileModal } from './GetFileModal';
 export { default as OrderDetailsModal } from './OrderDetailsModal';
+export { default as PurchaseReturnModal } from './PurchaseReturnModal';
