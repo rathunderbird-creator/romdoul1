@@ -1421,6 +1421,7 @@
         "unpost": "Unpost",
         "whichOrder": "Which order arrived?",
         "purchaseOrder": "Purchase Order",
+        "intoWarehouse": "Receive into warehouse",
         "lines1": "{n} line",
         "linesN": "{n} lines",
         "receive": "Receive",
@@ -4253,6 +4254,7 @@
         "removeBillFailed": "Failed to remove bill: {error}",
         "paymentDeleted": "Payment deleted successfully",
         "returnSaved": "Goods returned to the supplier — the bill owes less, and a Draft entry awaits posting",
+        "receiveWarehouseFailed": "Goods received, but could not be placed in the warehouse ({error}) — assign them with Warehouses › Move Stock.",
         "returnNeedsMigration": "Purchase returns need a database update — run migrations/add_purchase_returns.sql (after the FIFO files) on this store."
       },
       "paymentAlreadyRecorded": "This payment had already been saved — it was not recorded twice",

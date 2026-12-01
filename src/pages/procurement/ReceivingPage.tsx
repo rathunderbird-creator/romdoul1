@@ -156,6 +156,12 @@ const ReceivingPage: React.FC = () => {
         [purchaseOrders]
     );
     const [receiveTargetId, setReceiveTargetId] = useState('');
+    // Where the arriving goods go: the database alone adds them to
+    // products.stock only (no warehouse row), which later blocks any
+    // warehouse-checked removal — so the picker offers the warehouses with
+    // the default warehouse preselected, and the receive places the units
+    // there (Warehouses › Move Stock's own function, as a notice on failure).
+    const [receiveWarehouseId, setReceiveWarehouseId] = useState('');
     const [isPicking, setIsPicking] = useState(false);
     const [receivingId, setReceivingId] = useState<string | null>(null);
     const processingIds = useRef<Set<string>>(new Set());
@@ -167,7 +173,7 @@ const ReceivingPage: React.FC = () => {
         try {
             // One transaction: adds only what hasn't arrived yet, marks the PO
             // Received and books the purchase — or, on failure, changes nothing.
-            const notices = await receivePurchaseOrder(po.id);
+            const notices = await receivePurchaseOrder(po.id, { warehouseId: receiveWarehouseId || undefined });
             showToast(fill(tp('receiving.toast.received'), { ref: poShortId(po.id) }), 'success');
             for (const n of notices) showToast(n, 'info');
             setIsPicking(false);
@@ -285,7 +291,7 @@ const ReceivingPage: React.FC = () => {
         <div className="acct-page" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <button
-                    onClick={() => { setReceiveTargetId(pendingPOs[0]?.id || ''); setIsPicking(true); }}
+                    onClick={() => { setReceiveTargetId(pendingPOs[0]?.id || ''); setReceiveWarehouseId(defaultWarehouseId || warehouses[0]?.id || ''); setIsPicking(true); }}
                     disabled={pendingPOs.length === 0}
                     title={pendingPOs.length === 0 ? tp('receiving.noPending') : undefined}
                     style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', borderRadius: '8px', border: 'none', background: pendingPOs.length === 0 ? 'var(--color-border)' : '#4c5fd0', color: 'white', fontSize: '14px', fontWeight: 600, cursor: pendingPOs.length === 0 ? 'not-allowed' : 'pointer' }}
@@ -391,6 +397,14 @@ const ReceivingPage: React.FC = () => {
                                 </option>
                             ))}
                         </select>
+                        {warehouses.length > 0 && (
+                            <div style={{ marginTop: '14px' }}>
+                                <label style={labelStyle}>{tp('receiving.intoWarehouse')}</label>
+                                <select className="d2-khmer" value={receiveWarehouseId} onChange={e => setReceiveWarehouseId(e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
+                                    {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                                </select>
+                            </div>
+                        )}
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
                             <button onClick={() => { setIsPicking(false); setReceiveTargetId(''); }} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text-main)', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
                                 {t('common.cancel')}

@@ -12,6 +12,7 @@ import { callDbFunction, noticesOf, rpcWithSession, resetGuardedSignatureCache }
 import { setSessionAuth, registerSessionExpiredHandler } from '../utils/session';
 import { createRetryKeys } from '../utils/retryKey';
 import { fetchAll } from '../utils/fetchAll';
+import { outstandingReceipt, poReceiveMarker } from '../utils/receivePurchaseOrder';
 import { isFifoReadMissingError, isMissingColumnError } from '../utils/supabaseErrors';
 import { applyConfigOpsLocally, assertValidConfigOps, type ConfigOps } from '../utils/configOps';
 import { rejectionReasonList, rejectionReasonOp } from '../utils/rejectionReasons';
@@ -2801,7 +2802,27 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     // showing (e.g. a Posted purchase entry it left alone).
     // reopenCancelled: the PO form saving a cancelled order as Received
     // receives it (the list and Receiving never offer a cancelled PO).
-    const receivePurchaseOrder = async (poId: string, opts?: { reopenCancelled?: boolean }): Promise<string[]> => {
+    // warehouseId: the database adds received goods to products.stock only
+    // ("Unassigned" — no warehouse row), which later blocks any
+    // warehouse-checked removal (returns, adjustments) even though the stock
+    // exists. With a warehouse chosen (Goods Receipts' picker, or the
+    // callers' default warehouse), the just-arrived units are placed there
+    // through transfer_warehouse_stock — the same audited move as
+    // Warehouses › Move Stock. Placement failing never fails the receive:
+    // it comes back as a notice and Move Stock can finish the job.
+    const receivePurchaseOrder = async (poId: string, opts?: { reopenCancelled?: boolean; warehouseId?: string }): Promise<string[]> => {
+        // What is still missing BEFORE the receive is exactly what it will
+        // add now (the database counts the same way, from this PO's restocks).
+        let toPlace: { product_id: string; quantity: number }[] = [];
+        if (opts?.warehouseId) {
+            try {
+                const { data: poLines } = await supabase.from('purchase_order_items')
+                    .select('product_id, quantity, unit_price').eq('purchase_order_id', poId);
+                toPlace = (await outstandingReceipt(poId, poLines || []))
+                    .filter(l => l.missing > 0)
+                    .map(l => ({ product_id: l.productId, quantity: Math.ceil(l.missing) }));
+            } catch { toPlace = []; /* placement is best-effort, the receive is not */ }
+        }
         const result = await callDbFunction<{ stock?: Record<string, number> }>('receive_purchase_order', {
             p_po_id: poId,
             p_added_by: currentUser?.name || 'Unknown',
@@ -2814,7 +2835,23 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             setProducts(prev => prev.map(p => p.id in stock ? { ...p, stock: Number(stock[p.id]) || 0 } : p));
             setProductsUpdatedAt(Date.now());
         }
-        return noticesOf(result);
+        const notices = noticesOf(result);
+        if (opts?.warehouseId && toPlace.length > 0) {
+            try {
+                // The same audited move as Warehouses › Move Stock (it also
+                // re-reads warehouse_stock so every screen sees the placement).
+                await transferWarehouseStock({
+                    fromWarehouseId: null,
+                    toWarehouseId: opts.warehouseId,
+                    lines: toPlace.map(l => ({ productId: l.product_id, quantity: l.quantity })),
+                    date: getLocalYYYYMMDD(),
+                    note: poReceiveMarker(poId),
+                });
+            } catch (e) {
+                notices.push(tNow('ui.store.procurement.receiveWarehouseFailed', { error: e instanceof Error ? e.message : String(e) }));
+            }
+        }
+        return notices;
     };
 
     // NOTE: deliberately does NOT toggle the global isLoading — App renders a
