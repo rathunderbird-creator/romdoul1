@@ -17,6 +17,7 @@ import { fetchAll } from '../../utils/fetchAll';
 import { fetchJournalLinesByEntry } from '../../utils/journalLines';
 import { isKhrAccountName } from '../../utils/currency';
 import { isCashBankAccount } from '../../utils/cashBankAccounts';
+import DateRangePicker from '../../components/DateRangePicker';
 
 const fmt = (n: number): string => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const BLUE = '#3B82F6', RED = '#EF4444', GREEN = '#10B981';
@@ -266,6 +267,15 @@ const CashInOutPage: React.FC = () => {
         return { inflows: toRows(inflows), outflows: toRows(outflows) };
     }, [allLines, cashIds, accountFilter, range, nameOf]);
 
+    // The calendar picker's "Lifetime" preset (and a mobile apply with no end
+    // tap) hands back '' for start/end, but every computation here compares
+    // date strings directly — an empty end would exclude every line. Pin
+    // empties to real bounds: first cash movement on record / today.
+    const applyPickedRange = (r: { start: string; end: string }) => setRange({
+        start: r.start || cashLines.reduce((m, l) => (l.date < m ? l.date : m), todayYmd()),
+        end: r.end || todayYmd(),
+    });
+
     // ── UI building blocks ──
     const cardStyle: React.CSSProperties = { background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '12px' };
     const labelStyle: React.CSSProperties = { display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: '5px' };
@@ -366,12 +376,11 @@ const CashInOutPage: React.FC = () => {
                 {/* Filters */}
                 <div style={{ display: 'flex', alignItems: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
                     <div>
-                        <label style={labelStyle}>{t('ui.accounting.common.from')}</label>
-                        <input type="date" value={range.start} onChange={e => setRange(r => ({ ...r, start: e.target.value }))} style={inputStyle} />
-                    </div>
-                    <div>
-                        <label style={labelStyle}>{t('ui.accounting.common.toLabel')}</label>
-                        <input type="date" value={range.end} onChange={e => setRange(r => ({ ...r, end: e.target.value }))} style={inputStyle} />
+                        <label style={labelStyle}>{t('ui.accounting.common.date')}</label>
+                        {/* Same calendar picker as Orders (presets + two-month
+                            calendar); replaces the old native From/To inputs.
+                            height 36 lines it up with inputStyle's controls. */}
+                        <DateRangePicker value={range} onChange={applyPickedRange} height={36} />
                     </div>
                     <div>
                         <label style={labelStyle}>{t('ui.accounting.common.account')}</label>
