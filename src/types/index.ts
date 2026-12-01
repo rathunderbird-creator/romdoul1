@@ -776,6 +776,10 @@ export interface PurchaseOrder {
     payment_due_date?: string;
     invoice_number?: string;
     bill_date?: string | null; // YYYY-MM-DD, when the delivery was billed (needs migrations/add_purchase_order_bill_date.sql)
+    // What the supplier has credited off this bill for returned goods
+    // (migrations/add_purchase_returns.sql) — every balance reads
+    // total - returned - paid (utils/poMoney.ts). Absent before the migration.
+    returned_amount?: number;
     notes?: string;
     created_at?: string;
     // Joined fields for UI

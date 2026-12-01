@@ -2337,7 +2337,19 @@
         "supplier": "Supplier",
         "invoicePo": "Invoice / PO",
         "due": "Due",
-        "recordSupplierPayment": "Record Supplier Payment"
+        "recordSupplierPayment": "Record Supplier Payment",
+        "returnBtn": "Return",
+        "returnTitle": "Return goods to supplier",
+        "returnProduct": "Product",
+        "returnDelivered": "Delivered",
+        "returnQtyCol": "Return",
+        "returnPriceCol": "Credit price",
+        "returnedBefore": "{n} already returned",
+        "returnWarehouse": "From warehouse",
+        "returnCredit": "Supplier credit",
+        "returnNothing": "Enter a quantity to return on at least one product.",
+        "returnExceedsOwed": "The credit is more than what is still owed on this bill — for the part already paid, settle with the supplier as a refund instead.",
+        "returnDraftNote": "The returned goods leave stock and a Draft entry (Dr Accounts Payable / Cr Inventory) awaits daily posting."
       },
       "bs": {
         "subtitle": "Cumulative account balances at each period end"
@@ -4239,7 +4251,9 @@
         "saveBillFailed": "Failed to save bill: {error}",
         "billRemoved": "Bill removed — the delivery stays received",
         "removeBillFailed": "Failed to remove bill: {error}",
-        "paymentDeleted": "Payment deleted successfully"
+        "paymentDeleted": "Payment deleted successfully",
+        "returnSaved": "Goods returned to the supplier — the bill owes less, and a Draft entry awaits posting",
+        "returnNeedsMigration": "Purchase returns need a database update — run migrations/add_purchase_returns.sql (after the FIFO files) on this store."
       },
       "paymentAlreadyRecorded": "This payment had already been saved — it was not recorded twice",
       "recordPaymentFailed": "Failed to record payment: {error}",

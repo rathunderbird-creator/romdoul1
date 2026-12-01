@@ -26,6 +26,7 @@ import { dayKeyFromDate, addDays } from '../../utils/dateRange';
 import type { ChartOfAccount } from '../../types';
 import { fetchPostedLedgerLines } from '../../utils/fetchPostedLedgerLines';
 import { isCashBankAccount } from '../../utils/cashBankAccounts';
+import { poOutstanding } from '../../utils/poMoney';
 
 const fmt = (n: number) => (n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const todayYmd = () => dayKeyFromDate(new Date());
@@ -227,7 +228,7 @@ const FinancialDashboardPage: React.FC = () => {
         const due7 = addDays(today, 7), due30 = addDays(today, 30);
         let overdue = 0, within7 = 0, within30 = 0, outstanding = 0;
         for (const po of bills) {
-            const out = (po.total_amount || 0) - (po.amount_paid || 0);
+            const out = poOutstanding(po);
             if (out <= 0.005) continue;
             outstanding += out;
             const due = po.payment_due_date;

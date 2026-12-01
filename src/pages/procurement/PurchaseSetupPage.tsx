@@ -27,6 +27,7 @@ import { useAccounting } from '../../hooks/useAccounting';
 import { useProcurement, postOpeningBalanceEntry, reverseOpeningBalance } from '../../hooks/useProcurement';
 import { supabase } from '../../lib/supabase';
 import { dayKeyFromDate } from '../../utils/dateRange';
+import { poOutstanding } from '../../utils/poMoney';
 import DataImportModal from '../../components/DataImportModal';
 import type { PurchaseSettings, PurchasePaymentTerm, PurchaseOpeningBalance, FallsDueType } from '../../types';
 import CashBankOptions from '../../components/CashBankOptions';
@@ -355,7 +356,7 @@ const PurchaseSetupPage: React.FC = () => {
             const reference = `${prefix}-${ymd}-${String(idx + 1).padStart(3, '0')}`;
             const po = b.purchase_order_id ? purchaseOrders.find(p => p.id === b.purchase_order_id) : undefined;
             const poExists = !!po;
-            const outstanding = po ? Math.max(0, (po.total_amount || 0) - (po.amount_paid || 0)) : b.amount;
+            const outstanding = po ? Math.max(0, poOutstanding(po)) : b.amount;
             const paid = (po?.amount_paid || 0) > 0;
             const status: 'Posted' | 'Paid' = outstanding <= 0.005 ? 'Paid' : 'Posted';
             return { ...b, reference, supplierName: suppliers.find(s => s.id === b.supplier_id)?.name || tp('common.unknownSupplier'), outstanding, status, canUndo: poExists && !paid };
