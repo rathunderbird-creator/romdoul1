@@ -247,7 +247,7 @@ export interface StoreContextType {
     addStock: (productId: string, quantity: number, cost?: number, note?: string, supplier?: string) => Promise<void>;
     // Receives a purchase order (stock, Received status and its purchase
     // entry, in one transaction); resolves to notices worth showing.
-    receivePurchaseOrder: (poId: string, opts?: { reopenCancelled?: boolean }) => Promise<string[]>;
+    receivePurchaseOrder: (poId: string, opts?: { reopenCancelled?: boolean; warehouseId?: string }) => Promise<string[]>;
     // Sets stock to a counted figure through set_product_stock (a posted
     // stock adjustment: layers, movement and ADJ entry). Throws on failure.
     adjustStock: (productId: string, newStock: number, note: string, reason?: StockCountReason) => Promise<void>;

@@ -56,7 +56,10 @@ const PAYMENT_FILTER_OPTIONS = ['Unpaid', 'Partial', 'Paid'] as const;
 
 const PurchaseOrdersPage = () => {
     const { setHeaderContent } = useHeader();
-    const { products, receivePurchaseOrder, currentUser, addProduct, purchaseSettings, khrExchangeRate } = useStore();
+    const { products, receivePurchaseOrder, currentUser, addProduct, purchaseSettings, khrExchangeRate, warehouses, defaultWarehouseId } = useStore();
+    // Receives from this page land in the default warehouse (Goods Receipts
+    // has the explicit picker) so the goods are placed, not left Unassigned.
+    const receiveWarehouse = defaultWarehouseId || warehouses[0]?.id || undefined;
     const { showToast } = useToast();
     const { purchaseOrders, suppliers, isLoading, fetchPurchaseOrders, fetchSuppliers, savePurchaseOrder, deletePurchaseOrder, recordSupplierPayment, deleteSupplierPayment, saveSupplier, returnToSupplier } = useProcurement();
     // Return goods to the supplier — the same shared modal Account Payable opens.
@@ -376,7 +379,7 @@ const PurchaseOrdersPage = () => {
         try {
             // One transaction: adds only what hasn't arrived yet, marks the PO
             // Received and books the purchase — or, on failure, changes nothing.
-            const notices = await receivePurchaseOrder(po.id);
+            const notices = await receivePurchaseOrder(po.id, { warehouseId: receiveWarehouse });
             showToast(fill(tp('orders.toast.receivedRef'), { ref: `PO-${po.id.substring(0, 8).toUpperCase()}` }), 'success');
             for (const n of notices) showToast(n, 'info');
             fetchPurchaseOrders(true);
@@ -448,7 +451,7 @@ const PurchaseOrdersPage = () => {
                 try {
                     // Adds the goods, marks it Received and books the purchase,
                     // in one transaction (nothing changes if it fails).
-                    const notices = await receivePurchaseOrder(savedId, { reopenCancelled });
+                    const notices = await receivePurchaseOrder(savedId, { reopenCancelled, warehouseId: receiveWarehouse });
                     showToast(tp('orders.toast.received'), 'success');
                     for (const n of notices) showToast(n, 'info');
                 } catch (error) {

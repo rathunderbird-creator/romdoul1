@@ -1421,6 +1421,7 @@
         "unpost": "ដកការកត់ត្រា",
         "whichOrder": "ការបញ្ជាទិញមួយណាបានមកដល់?",
         "purchaseOrder": "ការបញ្ជាទិញចូល",
+        "intoWarehouse": "ទទួលចូលឃ្លាំង",
         "lines1": "{n} ជួរ",
         "linesN": "{n} ជួរ",
         "receive": "ទទួល",
@@ -4253,6 +4254,7 @@
         "removeBillFailed": "មិនអាចដកវិក្កយបត្រចេញបានទេ៖ {error}",
         "paymentDeleted": "បានលុបការទូទាត់ដោយជោគជ័យ",
         "returnSaved": "បានបង្វិលទំនិញទៅអ្នកផ្គត់ផ្គង់ — បំណុលថយចុះ ហើយ Draft entry រង់ចាំការ Post",
+        "receiveWarehouseFailed": "បានទទួលទំនិញ ប៉ុន្តែដាក់ចូលឃ្លាំងមិនបាន ({error}) — សូមប្រើ Warehouses › Move Stock ដាក់ចូលវិញ។",
         "returnNeedsMigration": "មុខងារបង្វិលទំនិញត្រូវការ update database — សូម run migrations/add_purchase_returns.sql (បន្ទាប់ពី FIFO files) លើ store នេះ។"
       },
       "paymentAlreadyRecorded": "ការទូទាត់នេះបានរក្សាទុករួចហើយ — មិនបានកត់ត្រាពីរដងទេ",
