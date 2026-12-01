@@ -15,6 +15,7 @@ import { useHeader } from '../../context/HeaderContext';
 import { useProcurement } from '../../hooks/useProcurement';
 import { useAccounting } from '../../hooks/useAccounting';
 import { dayKeyFromDate, daysBetween, addDays } from '../../utils/dateRange';
+import { poOutstanding } from '../../utils/poMoney';
 import type { PurchaseOrder } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { fill } from '../../i18n/translate';
@@ -126,7 +127,7 @@ const PurchaseDashboardPage: React.FC = () => {
     // still-Draft receipt entry (Partial/Paid bills are posted too, since
     // the payment reality already proved the entry exists and is final).
     const postedBills = useMemo(() => bills.filter(po => billStatusOf(po) !== 'Draft'), [bills, billStatusOf]);
-    const outstandingOf = (po: PurchaseOrder) => (po.total_amount || 0) - (po.amount_paid || 0);
+    const outstandingOf = (po: PurchaseOrder) => poOutstanding(po);
 
     // ── Spend: posted bills' totals, attributed to their order_date ──
     const spendInRange = useCallback((from: string, to: string) =>

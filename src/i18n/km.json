@@ -2337,7 +2337,19 @@
         "supplier": "អ្នកផ្គត់ផ្គង់",
         "invoicePo": "វិក្កយបត្រ / PO",
         "due": "ផុតកំណត់",
-        "recordSupplierPayment": "កត់ត្រាការទូទាត់អ្នកផ្គត់ផ្គង់"
+        "recordSupplierPayment": "កត់ត្រាការទូទាត់អ្នកផ្គត់ផ្គង់",
+        "returnBtn": "បង្វិលទំនិញ",
+        "returnTitle": "បង្វិលទំនិញទៅអ្នកផ្គត់ផ្គង់",
+        "returnProduct": "ទំនិញ",
+        "returnDelivered": "បានទទួល",
+        "returnQtyCol": "បង្វិល",
+        "returnPriceCol": "តម្លៃកាត់កង",
+        "returnedBefore": "បានបង្វិលរួច {n}",
+        "returnWarehouse": "ចេញពីឃ្លាំង",
+        "returnCredit": "ទឹកប្រាក់កាត់កងបំណុល",
+        "returnNothing": "សូមបញ្ចូលចំនួនបង្វិលយ៉ាងហោចណាស់ទំនិញមួយ។",
+        "returnExceedsOwed": "ទឹកប្រាក់កាត់កងលើសពីបំណុលដែលនៅសល់លើវិក្កយបត្រនេះ — ផ្នែកដែលបានបង់រួចហើយ សូមដោះស្រាយជាការបង្វិលលុយពីអ្នកផ្គត់ផ្គង់វិញ។",
+        "returnDraftNote": "ទំនិញបង្វិលនឹងចេញពីស្តុក ហើយ Draft entry (Dr Accounts Payable / Cr Inventory) រង់ចាំការ Post ប្រចាំថ្ងៃ។"
       },
       "bs": {
         "subtitle": "សមតុល្យគណនីបូកបន្តនៅចុងគ្រានីមួយៗ"
@@ -4239,7 +4251,9 @@
         "saveBillFailed": "មិនអាចរក្សាទុកវិក្កយបត្របានទេ៖ {error}",
         "billRemoved": "បានដកវិក្កយបត្រចេញ — ការដឹកជញ្ជូននៅតែជា បានទទួល",
         "removeBillFailed": "មិនអាចដកវិក្កយបត្រចេញបានទេ៖ {error}",
-        "paymentDeleted": "បានលុបការទូទាត់ដោយជោគជ័យ"
+        "paymentDeleted": "បានលុបការទូទាត់ដោយជោគជ័យ",
+        "returnSaved": "បានបង្វិលទំនិញទៅអ្នកផ្គត់ផ្គង់ — បំណុលថយចុះ ហើយ Draft entry រង់ចាំការ Post",
+        "returnNeedsMigration": "មុខងារបង្វិលទំនិញត្រូវការ update database — សូម run migrations/add_purchase_returns.sql (បន្ទាប់ពី FIFO files) លើ store នេះ។"
       },
       "paymentAlreadyRecorded": "ការទូទាត់នេះបានរក្សាទុករួចហើយ — មិនបានកត់ត្រាពីរដងទេ",
       "recordPaymentFailed": "មិនអាចកត់ត្រាការទូទាត់បានទេ៖ {error}",

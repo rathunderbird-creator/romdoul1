@@ -12,6 +12,7 @@ import { MiniStatCard, MobileSearchBar, MobileFilterDrawer, MobileChipGroup, Mob
 import DateRangePicker from '../../components/DateRangePicker';
 import { dayKeyFromDate } from '../../utils/dateRange';
 import { poReceiveMarker } from '../../utils/receivePurchaseOrder';
+import { poOutstanding, poImpliedPaymentStatus } from '../../utils/poMoney';
 import { supabase } from '../../lib/supabase';
 import MoneyInput from '../../components/MoneyInput';
 import CashBankOptions from '../../components/CashBankOptions';
@@ -84,7 +85,7 @@ const PurchaseOrdersPage = () => {
     const handleCopyPO = async (po: any) => {
         const d = (v?: string) => (v ? new Date(v).toLocaleDateString('en-GB').replace(/\//g, '-') : '-');
         const paid = Number(po.amount_paid) || 0;
-        const balance = (Number(po.total_amount) || 0) - paid;
+        const balance = poOutstanding(po);
         const lines: string[] = [
             '📦 Purchase Order',
             '',
@@ -125,7 +126,7 @@ const PurchaseOrdersPage = () => {
             setViewPayments(prev => prev.filter(x => x.id !== p.id));
             // Keep the open popup's totals in sync without refetching.
             const newPaid = Math.max(0, (Number(viewPO.amount_paid) || 0) - Number(p.amount));
-            const newStatus = newPaid === 0 ? 'Unpaid' : (newPaid >= viewPO.total_amount ? 'Paid' : 'Partial');
+            const newStatus = poImpliedPaymentStatus({ ...viewPO, amount_paid: newPaid });
             setViewPO({ ...viewPO, amount_paid: newPaid, payment_status: newStatus });
         } catch { /* hook toasts */ }
     };
@@ -468,7 +469,7 @@ const PurchaseOrdersPage = () => {
     const handleOpenPaymentModal = (po: any) => {
         setPayingPOId(po.id);
         setPayingSupplierId(po.supplier_id);
-        const remaining = (po.total_amount || 0) - (po.amount_paid || 0);
+        const remaining = poOutstanding(po);
         setPayingPORemaining(remaining > 0 ? remaining : 0);
         setPaymentMethod('Bank Transfer');
         setPaymentDate(new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0]);
@@ -548,7 +549,7 @@ const PurchaseOrdersPage = () => {
     // Footer sums cover every FILTERED row (all pages), matching the Orders table.
     const footerTotals = useMemo(() => ({
         total: filteredPOs.reduce((s, po) => s + (po.total_amount || 0), 0),
-        balance: filteredPOs.reduce((s, po) => s + ((po.total_amount || 0) - (po.amount_paid || 0)), 0),
+        balance: filteredPOs.reduce((s, po) => s + poOutstanding(po), 0),
     }), [filteredPOs]);
 
     const thStyle: React.CSSProperties = { padding: '8px 12px', fontWeight: 600, fontSize: '12px', color: 'var(--color-text-secondary)', borderBottom: '1px solid var(--color-border)', textTransform: 'uppercase', letterSpacing: '0.5px' };
@@ -584,7 +585,7 @@ const PurchaseOrdersPage = () => {
             case 'payment_date': { const d = lastPaymentDate(po); return d ? new Date(d).getTime() : 0; }
             case 'items': return po.items?.length || 0;
             case 'total': return po.total_amount || 0;
-            case 'balance': return (po.total_amount || 0) - (po.amount_paid || 0);
+            case 'balance': return poOutstanding(po);
             case 'status': return (po.status || '').toLowerCase();
             case 'payment': return (po.payment_status || 'Unpaid').toLowerCase();
             default: return '';
@@ -986,7 +987,7 @@ const PurchaseOrdersPage = () => {
                         const statusCfg = getStatusConfig(po.status);
                         const payCfg = getPaymentConfig(po.payment_status || 'Unpaid');
                         const isOverdue = isPOOverdue(po);
-                        const balance = (po.total_amount || 0) - (po.amount_paid || 0);
+                        const balance = poOutstanding(po);
                         return (
                             <SwipeRow
                                 key={po.id}
@@ -1137,8 +1138,8 @@ const PurchaseOrdersPage = () => {
                                         <td style={{ padding: '8px 12px', fontSize: '14px', fontWeight: 700, color: 'var(--color-text)', textAlign: 'right' }}>
                                             {formatCurrency(po.total_amount)}
                                         </td>
-                                        <td style={{ padding: '8px 12px', fontSize: '14px', fontWeight: 700, textAlign: 'right', color: ((po.total_amount || 0) - (po.amount_paid || 0)) > 0.005 ? '#ef4444' : '#10b981' }}>
-                                            {formatCurrency((po.total_amount || 0) - (po.amount_paid || 0))}
+                                        <td style={{ padding: '8px 12px', fontSize: '14px', fontWeight: 700, textAlign: 'right', color: poOutstanding(po) > 0.005 ? '#ef4444' : '#10b981' }}>
+                                            {formatCurrency(poOutstanding(po))}
                                         </td>
                                         <td style={{ padding: '8px 12px', textAlign: 'center' }}>
                                             <span style={{ 
@@ -1526,7 +1527,7 @@ const PurchaseOrdersPage = () => {
                 const statusCfg = getStatusConfig(viewPO.status);
                 const payCfg = getPaymentConfig(viewPO.payment_status || 'Unpaid');
                 const paid = Number(viewPO.amount_paid) || 0;
-                const balance = (Number(viewPO.total_amount) || 0) - paid;
+                const balance = poOutstanding(viewPO);
                 const isOverdue = isPOOverdue(viewPO);
                 return (
                     <div

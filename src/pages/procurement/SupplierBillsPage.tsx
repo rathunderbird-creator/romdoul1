@@ -29,6 +29,7 @@ import Modal from '../../components/Modal';
 import { RecordSupplierPaymentModal } from '../../components';
 import { dayKeyFromDate } from '../../utils/dateRange';
 import { nextBillNumber } from '../../utils/billNumber';
+import { poOutstanding } from '../../utils/poMoney';
 import { fetchLedgerStartDate, isBeforeLedgerStart, purchaseOrderLedgerDay } from '../../utils/ledgerStart';
 import type { PurchaseOrder, SupplierPayment } from '../../types';
 import type { MoneyMeta } from '../../utils/currency';
@@ -196,7 +197,7 @@ const SupplierBillsPage = () => {
     // Footer sums react to the active filters, same as the rest of the page.
     const billTotals = useMemo(() => ({
         totalAmount: filteredBills.reduce((s, po) => s + (po.total_amount || 0), 0),
-        totalOutstanding: filteredBills.reduce((s, po) => s + ((po.total_amount || 0) - (po.amount_paid || 0)), 0),
+        totalOutstanding: filteredBills.reduce((s, po) => s + poOutstanding(po), 0),
     }), [filteredBills]);
 
     const hasActiveFilters = search !== '' || statusFilter !== 'All' || supplierFilter !== 'All';
@@ -329,7 +330,7 @@ const SupplierBillsPage = () => {
         setTimeout(() => w.print(), 300);
     };
     const printBill = (po: PurchaseOrder) => {
-        const outstanding = (po.total_amount || 0) - (po.amount_paid || 0);
+        const outstanding = poOutstanding(po);
         const itemsHtml = (po.items || []).map(it => `
             <tr>
                 <td>${escapeHtml(it.product?.name || '—')}</td>

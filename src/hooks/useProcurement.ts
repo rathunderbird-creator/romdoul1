@@ -8,7 +8,8 @@ import { dayKeyFromDate } from '../utils/dateRange';
 import { createInFlightGuard } from '../utils/inFlightGuard';
 import { createRetryKeys } from '../utils/retryKey';
 import { outstandingReceipt, poReceiveMarker } from '../utils/receivePurchaseOrder';
-import { callDbFunction } from '../utils/dbFunctions';
+import { callDbFunction, rpcWithSession } from '../utils/dbFunctions';
+import { poImpliedPaymentStatus } from '../utils/poMoney';
 import { fetchAll } from '../utils/fetchAll';
 import { fetchLedgerStartDate, isBeforeLedgerStart, purchaseOrderLedgerDay } from '../utils/ledgerStart';
 import { khrMeta, splitRiel, type MoneyMeta } from '../utils/currency';
@@ -504,10 +505,21 @@ export const useProcurement = () => {
                 // stored amount_paid so a paid PO whose total was raised shows
                 // Partial (with its real balance) instead of a stale 'Paid'.
                 if (po.payment_status === undefined && po.total_amount !== undefined) {
-                    const { data: cur } = await supabase.from('purchase_orders').select('amount_paid').eq('id', currentPoId).single();
-                    const paid = Number(cur?.amount_paid) || 0;
-                    const total = Number(po.total_amount) || 0;
-                    updatePayload.payment_status = total > 0 && paid >= total ? 'Paid' : (paid > 0 ? 'Partial' : 'Unpaid');
+                    // returned_amount needs add_purchase_returns.sql — retry
+                    // the read without it on a store that hasn't run it (the
+                    // bill_date pattern), so the status still recomputes.
+                    let cur: { amount_paid?: unknown; returned_amount?: unknown } | null = null;
+                    const first = await supabase.from('purchase_orders').select('amount_paid, returned_amount').eq('id', currentPoId).single();
+                    if (first.error && /returned_amount/i.test(first.error.message || '')) {
+                        cur = (await supabase.from('purchase_orders').select('amount_paid').eq('id', currentPoId).single()).data;
+                    } else {
+                        cur = first.data;
+                    }
+                    updatePayload.payment_status = poImpliedPaymentStatus({
+                        total_amount: Number(po.total_amount) || 0,
+                        amount_paid: Number(cur?.amount_paid) || 0,
+                        returned_amount: Number(cur?.returned_amount) || 0,
+                    });
                 }
                 const { error: poError } = await supabase
                     .from('purchase_orders')
@@ -662,6 +674,24 @@ export const useProcurement = () => {
     // bills in proportion and recorded on each payment, its Expense row and
     // its entry after the save — kept out of the retry signature, as it is a
     // tag on the same payments.
+    // The DB payment path recomputes payment_status without returned_amount
+    // (record_supplier_payments predates purchase returns): after a payment
+    // on a bill with returns, re-derive the status here so a bill fully
+    // offset by money + returned goods reads Paid, not Partial. Cosmetic —
+    // every balance already reads total - returned - paid (utils/poMoney).
+    const fixReturnedPaidStatus = async (poIds: string[]) => {
+        const { data, error } = await supabase.from('purchase_orders')
+            .select('id, total_amount, amount_paid, returned_amount, payment_status').in('id', poIds);
+        if (error || !data) return; // no returned_amount column yet — nothing to fix
+        for (const po of data) {
+            if ((Number(po.returned_amount) || 0) <= 0) continue;
+            const implied = poImpliedPaymentStatus(po);
+            if (implied !== po.payment_status) {
+                await supabase.from('purchase_orders').update({ payment_status: implied }).eq('id', po.id);
+            }
+        }
+    };
+
     const recordSupplierPayments = useCallback(async (supplierId: string, allocations: { poId: string; amount: number }[], paymentMethod: string, notes: string, paymentDate?: string, paidBy?: string, paidFromAccountId?: string, paidFromAccountName?: string, money?: MoneyMeta) => {
         const signature = JSON.stringify([supplierId, allocations.map(a => [a.poId, Number(a.amount)]), paymentMethod, notes, paymentDate, paidBy, paidFromAccountId, paidFromAccountName]);
         const paymentIds = supplierPaymentKeys.take(signature, allocations.length);
@@ -700,6 +730,7 @@ export const useProcurement = () => {
                 }
             }
             showToast(result?.already_recorded ? tNow('ui.store.paymentAlreadyRecorded') : tNow('ui.store.procurement.paymentRecorded'), 'success');
+            try { await fixReturnedPaidStatus(allocations.map(a => a.poId)); } catch { /* cosmetic only */ }
             await fetchPurchaseOrders(true);
             await fetchSupplierPayments(true);
         } catch (error: any) {
@@ -717,6 +748,37 @@ export const useProcurement = () => {
     const recordSupplierPayment = useCallback((poId: string, supplierId: string, amount: number, paymentMethod: string, notes: string, paymentDate?: string, paidBy?: string, paidFromAccountId?: string, paidFromAccountName?: string, money?: MoneyMeta) =>
         recordSupplierPayments(supplierId, [{ poId, amount }], paymentMethod, notes, paymentDate, paidBy, paidFromAccountId, paidFromAccountName, money),
     [recordSupplierPayments]);
+
+    // Account Payable › Return: sends goods of a received PO back to the
+    // supplier in ONE database transaction (migrations/add_purchase_returns.sql):
+    // the units leave stock (this PO's FIFO layers first), a Draft entry
+    // books Dr Accounts Payable / Cr Inventory, and the PO's returned_amount
+    // grows so every balance owes less. Until a store has run that file,
+    // PostgREST reports the function missing and the toast names it.
+    const returnToSupplier = useCallback(async (
+        poId: string,
+        lines: { product_id: string; quantity: number; unit_price?: number }[],
+        opts?: { warehouseId?: string; date?: string; notes?: string; by?: string }
+    ): Promise<{ credit: number; cost: number; ledger: string }> => {
+        const { data, error } = await rpcWithSession('return_to_supplier', {
+            p_po_id: poId,
+            p_lines: lines,
+            p_warehouse_id: opts?.warehouseId || null,
+            p_date: opts?.date || dayKeyFromDate(new Date()),
+            p_notes: opts?.notes || null,
+            p_by: opts?.by || null,
+        });
+        if (error) {
+            const missing = /return_to_supplier/i.test(error.message || '')
+                && /could not find the function|schema cache|does not exist/i.test(error.message || '');
+            const msg = missing ? tNow('ui.store.procurement.returnNeedsMigration') : (error.message || tNow('ui.store.unknownError'));
+            showToast(msg, 'error');
+            throw new Error(msg);
+        }
+        showToast(tNow('ui.store.procurement.returnSaved'), 'success');
+        await fetchPurchaseOrders(true);
+        return data as { credit: number; cost: number; ledger: string };
+    }, [showToast, fetchPurchaseOrders]);
 
     // Supplier Bills: billing a delivery means giving its already-Received PO
     // a reference/due date — never savePurchaseOrder(), whose update path
@@ -784,10 +846,22 @@ export const useProcurement = () => {
             if (fetchErr) throw fetchErr;
 
             if (payment && payment.purchase_order_id) {
-                const { data: po } = await supabase.from('purchase_orders').select('amount_paid, total_amount').eq('id', payment.purchase_order_id).single();
+                // returned_amount needs add_purchase_returns.sql — fall back
+                // to the old read where the column doesn't exist yet.
+                let po: { amount_paid?: unknown; total_amount?: unknown; returned_amount?: unknown } | null = null;
+                const first = await supabase.from('purchase_orders').select('amount_paid, total_amount, returned_amount').eq('id', payment.purchase_order_id).single();
+                if (first.error && /returned_amount/i.test(first.error.message || '')) {
+                    po = (await supabase.from('purchase_orders').select('amount_paid, total_amount').eq('id', payment.purchase_order_id).single()).data;
+                } else {
+                    po = first.data;
+                }
                 if (po) {
                     const newAmountPaid = Math.max(0, (Number(po.amount_paid) || 0) - Number(payment.amount));
-                    const newPaymentStatus = newAmountPaid === 0 ? 'Unpaid' : (newAmountPaid >= po.total_amount ? 'Paid' : 'Partial');
+                    const newPaymentStatus = poImpliedPaymentStatus({
+                        total_amount: Number(po.total_amount) || 0,
+                        amount_paid: newAmountPaid,
+                        returned_amount: Number(po.returned_amount) || 0,
+                    });
                     await supabase.from('purchase_orders').update({
                         amount_paid: newAmountPaid,
                         payment_status: newPaymentStatus
@@ -835,6 +909,7 @@ export const useProcurement = () => {
         clearBillReference,
         recordSupplierPayment: recordSupplierPaymentOnce,
         recordSupplierPayments: recordSupplierPaymentsOnce,
+        returnToSupplier,
         deleteSupplierPayment,
         supplierPayments,
         fetchSupplierPayments

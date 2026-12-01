@@ -1081,6 +1081,37 @@ CREATE INDEX IF NOT EXISTS idx_stock_transfer_lines_transfer ON stock_transfer_l
 ALTER TABLE stock_transfers DISABLE ROW LEVEL SECURITY;
 ALTER TABLE stock_transfer_lines DISABLE ROW LEVEL SECURITY;
 
+-- Account Payable › Return: goods sent back to the supplier against a
+-- received purchase order (see add_purchase_returns.sql, which also holds
+-- the return_to_supplier function). returned_amount is what the supplier has
+-- credited off the bill: every balance reads total - returned - paid.
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS returned_amount NUMERIC NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS purchase_returns (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    purchase_order_id UUID NOT NULL,
+    supplier_id TEXT,
+    return_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    notes TEXT,
+    credit_amount NUMERIC NOT NULL DEFAULT 0,
+    cost_amount NUMERIC NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Posted',
+    created_by TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS purchase_return_lines (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    return_id UUID NOT NULL REFERENCES purchase_returns(id) ON DELETE CASCADE,
+    product_id TEXT NOT NULL,
+    product_name TEXT,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_price NUMERIC NOT NULL DEFAULT 0,
+    unit_cost NUMERIC NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_returns_po ON purchase_returns(purchase_order_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_return_lines_return ON purchase_return_lines(return_id);
+ALTER TABLE purchase_returns DISABLE ROW LEVEL SECURITY;
+ALTER TABLE purchase_return_lines DISABLE ROW LEVEL SECURITY;
+
 -- Sales: an optional manual override for the receipt's TOTAL/REMAINING
 -- KH(₭) figure (see add_sales_custom_khr.sql).
 ALTER TABLE sales ADD COLUMN IF NOT EXISTS custom_khr_amount NUMERIC;
