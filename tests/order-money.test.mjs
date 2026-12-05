@@ -47,6 +47,15 @@ check('Shipped deposit owes total minus deposit', bal(order('Shipped', 'Deposit'
 check('Pending deposit still owes the rest (firm commitment)', bal(order('Pending', 'Deposit', 60, { depositAmount: 10 })) === 50);
 check('Deposit above total owes 0, not negative', bal(order('Shipped', 'Deposit', 60, { depositAmount: 70 })) === 0);
 
+// ── A deposit stays received money whatever the badge says: un-paying a
+// deposited order (badge back to Unpaid, DEP income row kept on the books)
+// must keep honoring the held deposit (Ah Net Kpc #DEP-17964303). ──
+check('Shipped Unpaid with a full deposit owes 0', bal(order('Shipped', 'Unpaid', 17, { depositAmount: 17 })) === 0);
+check('Shipped Unpaid with a part deposit owes the rest', bal(order('Shipped', 'Unpaid', 40, { depositAmount: 10 })) === 30);
+check('Deposit above total never goes negative on Unpaid', bal(order('Shipped', 'Unpaid', 17, { depositAmount: 20 })) === 0);
+check('amountReceived above the deposit still wins', bal(order('Shipped', 'Unpaid', 40, { depositAmount: 10, amountReceived: 25 })) === 15);
+check('Collected with deposit-as-received unchanged', bal(order('Shipped', 'Collected', 40, { depositAmount: 10, amountReceived: 10 })) === 30);
+
 // ── Not-yet-committed / fee-settled orders owe nothing (unchanged) ──
 check('Drafted owes 0', bal(order('Drafted', 'Unpaid', 40)) === 0);
 check('Pending (no deposit) owes 0', bal(order('Pending', 'Unpaid', 40)) === 0);
