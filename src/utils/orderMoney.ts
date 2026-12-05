@@ -67,5 +67,13 @@ export const orderBalance = (order: Sale): number => {
     // PdFee: the customer refused the goods and paid only the delivery fee, so
     // nothing more is owed — same as Cancel.
     if (order.paymentStatus === 'Cancel' || order.paymentStatus === 'PdFee' || voided || s === 'Drafted' || s === 'Pending') return 0;
-    return order.total - (order.amountReceived || (order.paymentStatus === 'Paid' ? order.total : 0));
+    // A recorded deposit is money already in hand whatever the badge says:
+    // un-paying a deposited order flips the badge back to Unpaid but
+    // deliberately keeps the deposit's income row on the books (a deposit is
+    // never refunded by a status change), so the balance must keep honoring
+    // it — a $17 order with a $17 deposit owes nothing, not the whole total
+    // again. amountReceived already equals the deposit for Get File/Deposit
+    // saves (the server sets it), so only the Unpaid/Collected paths change.
+    const held = Math.max(Number(order.amountReceived) || 0, Number(order.depositAmount) || 0);
+    return Math.max(0, order.total - (held || (order.paymentStatus === 'Paid' ? order.total : 0)));
 };
