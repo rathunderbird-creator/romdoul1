@@ -4123,7 +4123,11 @@ const Orders: React.FC = () => {
                             />
                             <DrawerChipGroup
                                 title={t('orders.shippingCo')}
-                                options={shippingCompanies}
+                                // The same list the desktop dropdown offers: the in-house
+                                // courier ('អ្នកដឹក') first, then the configured companies —
+                                // plain shippingCompanies left the in-house rows unfilterable
+                                // on the phone.
+                                options={filterShippingCompanies}
                                 selected={shippingCoFilter}
                                 onToggle={(v) => setShippingCoFilter(prev => prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v])}
                             />
