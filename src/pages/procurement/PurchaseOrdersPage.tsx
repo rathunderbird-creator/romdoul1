@@ -370,18 +370,27 @@ const PurchaseOrdersPage = () => {
         }
     };
 
-    // Receive a PO straight from the table: add each item to stock and mark it Received.
-    const handleReceivePO = async (po: any) => {
-        if (receivingRef.current.has(po.id)) return;
-        if (!window.confirm(fill(tp('orders.confirmReceive'), { ref: `PO-${po.id.substring(0, 8).toUpperCase()}` }))) return;
+    // Receive a PO straight from the table — the same dialog Goods Receipts'
+    // New Receipt shows (confirm the order, pick the warehouse the goods land
+    // in, default warehouse preselected) instead of a bare window.confirm.
+    const [receivePO, setReceivePO] = useState<PurchaseOrder | null>(null);
+    const [receiveIntoId, setReceiveIntoId] = useState('');
+    const handleReceivePO = (po: any) => {
+        setReceiveIntoId(defaultWarehouseId || warehouses[0]?.id || '');
+        setReceivePO(po);
+    };
+    const confirmReceivePO = async () => {
+        const po = receivePO;
+        if (!po || receivingRef.current.has(po.id)) return;
         receivingRef.current.add(po.id);
         setReceivingId(po.id);
         try {
             // One transaction: adds only what hasn't arrived yet, marks the PO
             // Received and books the purchase — or, on failure, changes nothing.
-            const notices = await receivePurchaseOrder(po.id, { warehouseId: receiveWarehouse });
+            const notices = await receivePurchaseOrder(po.id, { warehouseId: receiveIntoId || undefined });
             showToast(fill(tp('orders.toast.receivedRef'), { ref: `PO-${po.id.substring(0, 8).toUpperCase()}` }), 'success');
             for (const n of notices) showToast(n, 'info');
+            setReceivePO(null);
             fetchPurchaseOrders(true);
         } catch (error: any) {
             showToast(tp('orders.toast.receiveError') + (error?.message || ''), 'error');
@@ -1944,6 +1953,40 @@ const PurchaseOrdersPage = () => {
                 }
                 `}
             </style>
+
+            {/* Receive into stock: the same dialog Goods Receipts' New Receipt
+                shows — confirm the order and pick the warehouse. */}
+            {receivePO && (
+                <div onClick={() => setReceivePO(null)} style={{ position: 'fixed', inset: 0, zIndex: 1500, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+                    <div onClick={e => e.stopPropagation()} className="glass-panel" style={{ background: 'var(--color-surface)', borderRadius: '16px', width: '100%', maxWidth: '420px', padding: '24px' }}>
+                        <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 14px', color: 'var(--color-text-main)' }}>{tp('orders.receiveIntoStock')}</h3>
+                        <div className="d2-khmer" style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginBottom: '14px' }}>
+                            PO-{receivePO.id.substring(0, 8).toUpperCase()} · {receivePO.supplier?.name || '—'} · {formatCurrency(receivePO.total_amount || 0)}
+                        </div>
+                        {warehouses.length > 0 && (
+                            <div>
+                                <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--color-text-main)' }}>{t('ui.purchase.receiving.intoWarehouse')}</label>
+                                <select className="d2-khmer" value={receiveIntoId} onChange={e => setReceiveIntoId(e.target.value)}
+                                    style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text-main)', fontSize: '14px', outline: 'none', boxSizing: 'border-box', cursor: 'pointer' }}>
+                                    {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                                </select>
+                            </div>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
+                            <button onClick={() => setReceivePO(null)} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text-main)', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+                                {t('common.cancel')}
+                            </button>
+                            <button
+                                onClick={confirmReceivePO}
+                                disabled={receivingId === receivePO.id}
+                                style={{ padding: '9px 16px', borderRadius: '8px', border: 'none', background: '#4c5fd0', color: 'white', fontSize: '13px', fontWeight: 600, cursor: receivingId === receivePO.id ? 'not-allowed' : 'pointer', opacity: receivingId === receivePO.id ? 0.6 : 1 }}
+                            >
+                                {receivingId === receivePO.id ? t('ui.purchase.common.receiving') : t('ui.purchase.receiving.receive')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <PurchaseReturnModal po={returnPO} onClose={() => setReturnPO(null)}
                 supplierName={returnPO?.supplier?.name}
