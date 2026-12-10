@@ -158,6 +158,21 @@ const base: Record<string, unknown> = {
     users: [{ id: 'u1', name: 'Dev Seller', roleId: 'salesman' }, { id: 'u2', name: 'Dev Admin', roleId: 'admin' }], sales: [], pages: ['Dev Page'], cities: [], blockedCustomers: [], telegramConfigs: [],
     addOnlineOrder: (o: Sale, opts?: unknown) => { show('addOnlineOrder', { total: o.total, discount: o.discount, customKhrAmount: o.customKhrAmount, amountReceived: o.amountReceived, paymentStatus: o.paymentStatus, opts }); return Promise.resolve({ ...o, id: 'dev-new' }); },
 };
+// Sales Setup (?form=setup): orders whose names drive the in-use remove
+// confirm and the "on orders but not in this list" offer — 'Old FB Page' and
+// 'Grab' are deliberately unlisted, and one page name carries a trailing
+// zero-width space that must still count as 'Dev Page'.
+const setupSale = (id: string, page: string, company: string) => ({
+    id, items: [], total: 10, date: '2026-12-01T00:00:00.000Z', paymentMethod: 'Cash', type: 'Online',
+    salesman: 'Dev Salesman', customerCare: 'Dev Care',
+    customer: { name: 'Dev Customer', phone: '012345678', page },
+    shipping: { company, trackingNumber: '', status: 'Pending', cost: 0 },
+}) as unknown as Sale;
+if (form === 'setup') base.sales = [
+    setupSale('s1', 'Dev Page', 'J&T'),
+    setupSale('s2', 'Dev Page​', 'Grab'),
+    setupSale('s3', 'Old FB Page', 'Grab'),
+];
 const mockStore = new Proxy(base, { get: (t, k: string) => (k in t ? t[k] : () => undefined) });
 
 const order = {

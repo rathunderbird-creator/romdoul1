@@ -26,7 +26,7 @@ import ProvincesSection from './salesSetup/ProvincesSection';
 import { getFileBooksCod, isCashBankAccount, isCodPaymentMethod, isCodReceivableAccount, statusAccountKey, type PayStatusAccountKind } from '../utils/cashBankAccounts';
 import { isKhrAccountName } from '../utils/currency';
 import { useAccounting } from '../hooks/useAccounting';
-import type { SalesSettings } from '../types';
+import type { Sale, SalesSettings } from '../types';
 import { discountPresetProblem, discountPresetValueLabel } from '../utils/discountPresets';
 import { courierDeliveryType } from '../utils/deliveryTypes';
 import { phonesInGroup } from '../utils/customerGroups';
@@ -65,6 +65,31 @@ const SECTIONS: { key: SectionKey; label: string; icon: React.ComponentType<{ si
 // Sections not in this set fall through to the "reserved" placeholder below.
 const LIST_SECTIONS = new Set<SectionKey>(['pageNames', 'shippingCompanies', 'payBy', 'salesmen', 'customerCare', 'provinces', 'rejectionReasons', 'discounts', 'deliveryTypes', 'customerGroups', 'priceLevels']);
 
+// A name as orders compare it: zero-width characters and outer whitespace
+// dropped (one live page name carried a trailing U+200B, so the same name
+// must not read as two).
+const canonName = (s?: string | null) => (s || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+
+// How many orders carry each name, keyed by its canonical form.
+const countNames = (sales: Sale[], pick: (s: Sale) => string | null | undefined) => {
+    const m = new Map<string, { name: string; count: number }>();
+    for (const s of sales) {
+        const name = canonName(pick(s));
+        if (!name) continue;
+        const row = m.get(name);
+        if (row) row.count++; else m.set(name, { name, count: 1 });
+    }
+    return m;
+};
+type NameUsage = ReturnType<typeof countNames>;
+
+// Names orders use that the list is missing (removed, or never added): they
+// are invisible to the pick lists and filters, so offer them back.
+const unlistedOf = (usage: NameUsage, listed: string[]) => {
+    const have = new Set(listed.map(canonName));
+    return [...usage.values()].filter(r => !have.has(r.name)).sort((a, b) => b.count - a.count);
+};
+
 // Add/remove UI for a flat string list backed by the store's config blob
 // (same data CheckoutForm's gear-icon ConfigModal edits — this just gives it
 // a proper home in Setup instead of only being reachable mid-checkout).
@@ -76,7 +101,11 @@ const SetupListSection: React.FC<{
     // Optional: a row this list cannot remove shows this note instead of the
     // Remove button (e.g. a Customer Care name that comes from Users).
     lockedNote?: (item: string) => string | null;
-}> = ({ title, placeholder, items, onAdd, onRemove, help, renderRowExtra, lockedNote }) => {
+    // Optional: how many orders carry a name — removing an in-use one asks
+    // first — and names on orders the list is missing, offered back.
+    usage?: NameUsage;
+    unlisted?: { name: string; count: number }[];
+}> = ({ title, placeholder, items, onAdd, onRemove, help, renderRowExtra, lockedNote, usage, unlisted }) => {
     const { showToast } = useToast();
     const { t } = useLanguage();
     const [draft, setDraft] = useState('');
@@ -84,13 +113,17 @@ const SetupListSection: React.FC<{
 
     const reportError = (err: any) => showToast(fill(t('ui.admin.salesSetup.saveFailed'), { error: err?.message || t('ui.admin.salesSetup.unknownError') }), 'error');
 
-    const handleAdd = () => {
-        const name = draft.trim();
+    const saveAdd = (name: string) => {
         if (!name || busy) return;
         // Already listed: nothing to save (the database would skip it too).
-        if (items.includes(name)) { setDraft(''); return; }
+        if (items.includes(name)) return;
         setBusy(true);
         Promise.resolve(onAdd(name)).catch(reportError).finally(() => setBusy(false));
+    };
+    const handleAdd = () => {
+        const name = draft.trim();
+        if (busy) return;
+        saveAdd(name);
         setDraft('');
     };
 
@@ -98,6 +131,8 @@ const SetupListSection: React.FC<{
     // must not be built from a read taken before another remove landed.
     const handleRemove = (name: string) => {
         if (busy) return;
+        const n = usage?.get(canonName(name))?.count || 0;
+        if (n > 0 && !window.confirm(fill(t('ui.admin.salesSetup.confirmRemoveUsed'), { name, n }))) return;
         setBusy(true);
         Promise.resolve(onRemove(name)).catch(reportError).finally(() => setBusy(false));
     };
@@ -135,6 +170,22 @@ const SetupListSection: React.FC<{
                     </div>
                 ))}
             </div>
+            {!!unlisted?.length && (
+                <div style={{ border: '1px dashed var(--color-border)', borderRadius: '10px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--color-text-main)' }}>{t('ui.admin.salesSetup.unlistedTitle')}</div>
+                    <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>{t('ui.admin.salesSetup.unlistedHelp')}</p>
+                    {unlisted.map(u => (
+                        <div key={u.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--color-text-main)' }}>
+                            <span>{u.name} <span style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>· {fill(t('ui.admin.salesSetup.unlistedCount'), { n: u.count })}</span></span>
+                            <button onClick={() => saveAdd(u.name)} disabled={busy}
+                                title={fill(t('ui.admin.salesSetup.restoreItem'), { name: u.name })} aria-label={fill(t('ui.admin.salesSetup.restoreItem'), { name: u.name })}
+                                style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'none', border: '1px solid var(--color-border)', borderRadius: '7px', padding: '4px 9px', color: 'var(--color-primary)', fontSize: '12px', fontWeight: 600, cursor: busy ? 'not-allowed' : 'pointer', opacity: busy ? 0.6 : 1 }}>
+                                <Plus size={13} /> {t('ui.admin.salesSetup.restoreAction')}
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
         </div>
     );
 };
@@ -914,7 +965,18 @@ const SalesSetupPage: React.FC = () => {
         salesmen, addSalesman, removeSalesman, customerCare, addCustomerCare, removeCustomerCare, users,
         rejectionReasons, addRejectionReason, removeRejectionReason,
         deliveryTypes, addDeliveryType, removeDeliveryType,
+        sales,
     } = useStore();
+    // What live orders actually carry, so removing an in-use name warns and
+    // names orders use that the lists lost (e.g. a courier removed while its
+    // orders still say it) can be offered back — those names are invisible
+    // to the Orders filters until they are back in the list.
+    const pageUse = React.useMemo(() => countNames(sales, s => s.customer?.page), [sales]);
+    const courierUse = React.useMemo(() => countNames(sales, s => s.shipping?.company), [sales]);
+    const salesmanUse = React.useMemo(() => countNames(sales, s => s.salesman), [sales]);
+    const careUse = React.useMemo(() => countNames(sales, s => s.customerCare), [sales]);
+    const pagesUnlisted = React.useMemo(() => unlistedOf(pageUse, pages), [pageUse, pages]);
+    const couriersUnlisted = React.useMemo(() => unlistedOf(courierUse, shippingCompanies), [courierUse, shippingCompanies]);
     // The store's customerCare list also carries every user whose role is
     // Customer Care or Admin; those rows come from Users and cannot be
     // removed here (removing only edits the configured names).
@@ -1024,7 +1086,7 @@ const SalesSetupPage: React.FC = () => {
             {/* ── Page Name / Shipping Company: real store-backed lists. ── */}
             {section === 'pageNames' && (
                 <SetupListSection title={t('ui.admin.salesSetup.sections.pageNames')} placeholder={t('ui.admin.salesSetup.addPageName')} items={pages}
-                    onAdd={addPage} onRemove={removePage} />
+                    onAdd={addPage} onRemove={removePage} usage={pageUse} unlisted={pagesUnlisted} />
             )}
             {/* Shipping Company: the list, and under it which couriers' Get File
                 books the COD receipt (a grid column, so each card's own flex
@@ -1034,6 +1096,7 @@ const SalesSetupPage: React.FC = () => {
                     <SetupListSection title={t('ui.admin.salesSetup.sections.shippingCompanies')} placeholder={t('ui.admin.salesSetup.addShippingCompany')} items={shippingCompanies}
                         onAdd={addShippingCompany} onRemove={removeShippingCompany}
                         help={t('ui.admin.salesSetup.courier.help')}
+                        usage={courierUse} unlisted={couriersUnlisted}
                         renderRowExtra={company => <ShippingCompanyFields company={company} />} />
                     <CodGetFileSection />
                 </div>
@@ -1052,11 +1115,11 @@ const SalesSetupPage: React.FC = () => {
                 Delivery and Payment Tracking and the staff reports offer. ── */}
             {section === 'salesmen' && (
                 <SetupListSection title={t('ui.admin.salesSetup.sections.salesmen')} placeholder={t('ui.admin.salesSetup.addSalesman')} items={salesmen}
-                    onAdd={addSalesman} onRemove={removeSalesman} help={t('ui.admin.salesSetup.salesmenHelp')} />
+                    onAdd={addSalesman} onRemove={removeSalesman} help={t('ui.admin.salesSetup.salesmenHelp')} usage={salesmanUse} />
             )}
             {section === 'customerCare' && (
                 <SetupListSection title={t('ui.admin.salesSetup.sections.customerCare')} placeholder={t('ui.admin.salesSetup.addCustomerCare')} items={customerCare}
-                    onAdd={addCustomerCare} onRemove={removeCustomerCare} help={t('ui.admin.salesSetup.customerCareHelp')}
+                    onAdd={addCustomerCare} onRemove={removeCustomerCare} help={t('ui.admin.salesSetup.customerCareHelp')} usage={careUse}
                     lockedNote={name => careFromUsers.has(name) ? t('ui.admin.salesSetup.fromUsers') : null} />
             )}
 
